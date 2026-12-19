@@ -1,0 +1,11 @@
+{
+  "name": "SeparAitor",
+  "short_name": "SeparAitor",
+  "description": "Separa la voz de la música en tu navegador, sin subir tu canción.",
+  "lang": "es",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08080d",
+  "theme_color": "#08080d",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
