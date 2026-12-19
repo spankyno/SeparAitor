@@ -46,7 +46,7 @@ function ortRuntimePlugin(): Plugin {
 // SharedArrayBuffer y el WASM de reserva cae a un solo hilo.
 const isolationHeaders = {
   'Cross-Origin-Opener-Policy': 'same-origin',
-  'Cross-Origin-Embedder-Policy': 'require-corp',
+  'Cross-Origin-Embedder-Policy': 'credentialless',
 };
 
 export default defineConfig({

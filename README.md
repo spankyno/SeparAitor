@@ -49,7 +49,10 @@ por el dominio real en estos archivos: `index.html`,
 3. Configuración de build: comando `npm run build`, directorio de salida
    `dist`. Sin variables de entorno.
 4. Despliega. Las cabeceras COOP/COEP y la CSP salen de `public/_headers`
-   (imprescindibles para que el WASM de reserva use varios hilos).
+   (imprescindibles para que el WASM de reserva use varios hilos). El COEP
+   es `credentialless`, no `require-corp`: el script de seguimiento del
+   dashboard no envía cabecera CORP y `require-corp` lo bloquearía en
+   silencio, sin registrar visitas.
 
 Ojo con el límite de Cloudflare Pages de **25 MiB por archivo**: por eso ni
 los modelos (67 MB) ni el motor ONNX Runtime en `.wasm` (29 MB) van en el

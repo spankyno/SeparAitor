@@ -100,6 +100,10 @@ describe('configuración de modelos', () => {
     for (const content of [headers, vercel]) {
       expect(content).toContain('Cross-Origin-Opener-Policy');
       expect(content).toContain('Cross-Origin-Embedder-Policy');
+      // credentialless, no require-corp: el tracker del dashboard no manda
+      // cabecera CORP y require-corp lo bloquearía en silencio.
+      expect(content).toContain('credentialless');
+      expect(content).not.toContain('require-corp');
       expect(content).toContain('https://huggingface.co');
       expect(content).toContain('https://cdn.jsdelivr.net');
       expect(content).toContain("'wasm-unsafe-eval'");
