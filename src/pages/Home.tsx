@@ -16,6 +16,7 @@ import {
   decodeAudioFile,
   describeEstimate,
   detectDevice,
+  hasHardwareWebGpu,
   formatBytes,
   formatDuration,
   type StereoAudio,
@@ -54,12 +55,25 @@ export default function Home() {
   const [modelProgress, setModelProgress] = useState(0);
   const [chunkProgress, setChunkProgress] = useState({ done: 0, total: 1 });
   const [provider, setProvider] = useState<'webgpu' | 'wasm' | null>(null);
+  const [providerDetail, setProviderDetail] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const generationRef = useRef(0);
   const startedAtRef = useRef(0);
 
-  const device = detectDevice();
+  const [device, setDevice] = useState(detectDevice);
+  useEffect(() => {
+    // 'gpu' en navigator no basta: en Chrome para Linux WebGPU suele venir
+    // desactivado o con adaptador por software. La estimación debe decir
+    // la verdad antes de empezar.
+    if (device === 'webgpu') {
+      hasHardwareWebGpu().then((real) => {
+        if (!real) setDevice('cpu');
+      });
+    }
+    // Solo al montar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const busy =
     phase === 'decoding' || phase === 'downloading-model' || phase === 'separating';
 
@@ -108,6 +122,7 @@ export default function Home() {
     setModelProgress(0);
     setChunkProgress({ done: 0, total: 1 });
     setProvider(null);
+    setProviderDetail(null);
     setElapsed(0);
     startedAtRef.current = Date.now();
     setPhase(modelCached ? 'separating' : 'downloading-model');
@@ -119,16 +134,18 @@ export default function Home() {
           if (!fromCache && loaded < total) setPhase('downloading-model');
           else setPhase('separating');
         },
-        onChunkProgress: (done, total, usedProvider) => {
+        onChunkProgress: (done, total, usedProvider, detail) => {
           if (generation !== generationRef.current) return;
           setPhase('separating');
           setChunkProgress({ done, total });
           setProvider(usedProvider);
+          setProviderDetail(detail ?? null);
         },
       });
       if (generation !== generationRef.current) return;
       setResult(separation);
       setProvider(separation.provider);
+      setProviderDetail(separation.providerDetail ?? null);
       setPhase('done');
     } catch (err) {
       if (generation !== generationRef.current) return;
@@ -340,7 +357,8 @@ export default function Home() {
               <p className="progress-text">
                 Trozo {chunkProgress.done} de {chunkProgress.total}
                 {provider === 'webgpu' && ' · usando la tarjeta gráfica (WebGPU)'}
-                {provider === 'wasm' && ' · usando el procesador (WASM)'}
+                {provider === 'wasm' &&
+                  ` · usando el procesador (WASM)${providerDetail ? `: ${providerDetail}` : ''}`}
                 {elapsed > 2 && ` · ${formatDuration(elapsed)} transcurridos`}
                 {etaSeconds !== null && ` · quedan unos ${formatDuration(etaSeconds)}`}
               </p>
@@ -366,7 +384,8 @@ export default function Home() {
           <p className="done-note">
             <CheckCircle2 size={18} />
             Separación terminada
-            {provider === 'webgpu' ? ' con WebGPU' : ' con el procesador'} en{' '}
+            {provider === 'webgpu' ? ' con WebGPU' : ' con el procesador'}
+            {provider === 'wasm' && providerDetail ? ` (${providerDetail})` : ''} en{' '}
             {formatDuration(elapsed)}. Escucha cada pista, ajusta volúmenes y
             descarga la que quieras.
           </p>

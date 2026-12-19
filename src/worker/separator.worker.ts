@@ -24,7 +24,10 @@ interface SeparateMessage {
 
 type Provider = 'webgpu' | 'wasm';
 
-const sessions = new Map<ModeId, { session: ort.InferenceSession; provider: Provider }>();
+const sessions = new Map<
+  ModeId,
+  { session: ort.InferenceSession; provider: Provider; providerDetail?: string }
+>();
 const spectrograms = new Map<ModeId, ChunkSpectrogram>();
 
 function configureRuntime(): void {
@@ -62,26 +65,36 @@ function configureRuntime(): void {
 async function createSession(
   mode: ModeId,
   modelBytes: ArrayBuffer,
-): Promise<{ session: ort.InferenceSession; provider: Provider }> {
+): Promise<{ session: ort.InferenceSession; provider: Provider; providerDetail?: string }> {
   configureRuntime();
   const bytes = new Uint8Array(modelBytes);
   // WebGPU solo si hay un adaptador de verdad: con un renderizador por
   // software (SwiftShader, llvmpipe) la inferencia se arrastra y rinde
   // peor que el WASM multihilo, así que en ese caso se va directo a WASM.
   let useWebGpu = false;
+  let providerDetail: string | undefined;
   const gpu = (navigator as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
-  if (gpu) {
+  if (!gpu) {
+    providerDetail = 'este navegador no ofrece WebGPU';
+  } else {
     try {
       const adapter = (await gpu.requestAdapter()) as {
         info?: { vendor?: string; architecture?: string; description?: string };
       } | null;
-      if (adapter) {
+      if (!adapter) {
+        providerDetail =
+          'el navegador no ofrece adaptador WebGPU (en Chrome para Linux suele venir desactivado)';
+      } else {
         const description =
           `${adapter.info?.vendor ?? ''} ${adapter.info?.architecture ?? ''} ${adapter.info?.description ?? ''}`.toLowerCase();
         useWebGpu = !/swiftshader|llvmpipe|software|basic render/.test(description);
+        if (!useWebGpu) {
+          providerDetail =
+            'el único adaptador WebGPU es por software (SwiftShader/llvmpipe) y rendiría peor que el procesador';
+        }
       }
     } catch {
-      useWebGpu = false;
+      providerDetail = 'WebGPU falló al pedir el adaptador';
     }
   }
   if (useWebGpu) {
@@ -92,14 +105,14 @@ async function createSession(
       });
       return { session, provider: 'webgpu' };
     } catch {
-      // Sin adaptador útil o grafo no soportado: se sigue con WASM.
+      providerDetail = 'WebGPU falló al crear la sesión del modelo';
     }
   }
   const session = await ort.InferenceSession.create(bytes, {
     executionProviders: ['wasm'],
     graphOptimizationLevel: 'all',
   });
-  return { session, provider: 'wasm' };
+  return { session, provider: 'wasm', providerDetail };
 }
 
 async function separate(msg: SeparateMessage): Promise<void> {
@@ -111,7 +124,7 @@ async function separate(msg: SeparateMessage): Promise<void> {
     entry = await createSession(msg.mode, msg.modelBytes);
     sessions.set(msg.mode, entry);
   }
-  let { session, provider } = entry;
+  let { session, provider, providerDetail } = entry;
 
   let spectrogram = spectrograms.get(msg.mode);
   if (!spectrogram) {
@@ -152,6 +165,7 @@ async function separate(msg: SeparateMessage): Promise<void> {
     done: 0,
     total: plan.starts.length,
     provider,
+    providerDetail,
   });
 
   for (let index = 0; index < plan.starts.length; index++) {
@@ -176,7 +190,8 @@ async function separate(msg: SeparateMessage): Promise<void> {
         graphOptimizationLevel: 'all',
       });
       provider = 'wasm';
-      sessions.set(msg.mode, { session, provider });
+      providerDetail = 'WebGPU falló en el primer trozo';
+      sessions.set(msg.mode, { session, provider, providerDetail });
       const tensor = new ort.Tensor('float32', tensorData, [1, 4, cfg.dimF, cfg.dimT]);
       const results = await session.run({ [inputName]: tensor });
       output = results[session.outputNames[0]].data as Float32Array;
@@ -196,6 +211,7 @@ async function separate(msg: SeparateMessage): Promise<void> {
       done: index + 1,
       total: plan.starts.length,
       provider,
+      providerDetail,
     });
   }
 
@@ -210,6 +226,7 @@ async function separate(msg: SeparateMessage): Promise<void> {
     {
       type: 'done',
       provider,
+      providerDetail,
       primaryLeft: primary.left,
       primaryRight: primary.right,
     },

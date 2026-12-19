@@ -11,11 +11,17 @@ export interface SeparationResult {
   vocals: StereoAudio;
   instrumental: StereoAudio;
   provider: 'webgpu' | 'wasm';
+  providerDetail?: string;
 }
 
 export interface SeparationCallbacks {
   onModelProgress?: (loaded: number, total: number, fromCache: boolean) => void;
-  onChunkProgress?: (done: number, total: number, provider: 'webgpu' | 'wasm') => void;
+  onChunkProgress?: (
+    done: number,
+    total: number,
+    provider: 'webgpu' | 'wasm',
+    providerDetail?: string,
+  ) => void;
 }
 
 const CACHE_NAME = 'separaitor-modelos-v1';
@@ -158,6 +164,7 @@ export async function runSeparation(
     left: Float32Array;
     right: Float32Array;
     provider: 'webgpu' | 'wasm';
+    providerDetail?: string;
   }>((resolve, reject) => {
     const onMessage = (event: MessageEvent) => {
       const data = event.data as {
@@ -166,18 +173,25 @@ export async function runSeparation(
         done?: number;
         total?: number;
         provider?: 'webgpu' | 'wasm';
+        providerDetail?: string;
         primaryLeft?: Float32Array;
         primaryRight?: Float32Array;
         message?: string;
       };
       if (data.type === 'progress' && data.phase === 'chunk') {
-        callbacks.onChunkProgress?.(data.done ?? 0, data.total ?? 1, data.provider ?? 'wasm');
+        callbacks.onChunkProgress?.(
+          data.done ?? 0,
+          data.total ?? 1,
+          data.provider ?? 'wasm',
+          data.providerDetail,
+        );
       } else if (data.type === 'done') {
         cleanup();
         resolve({
           left: data.primaryLeft!,
           right: data.primaryRight!,
           provider: data.provider ?? 'wasm',
+          providerDetail: data.providerDetail,
         });
       } else if (data.type === 'error') {
         cleanup();
@@ -234,6 +248,16 @@ export async function runSeparation(
     duration: audio.duration,
   };
   return cfg.primaryStem === 'instrumental'
-    ? { instrumental: primaryAudio, vocals: secondaryAudio, provider: primary.provider }
-    : { vocals: primaryAudio, instrumental: secondaryAudio, provider: primary.provider };
+    ? {
+        instrumental: primaryAudio,
+        vocals: secondaryAudio,
+        provider: primary.provider,
+        providerDetail: primary.providerDetail,
+      }
+    : {
+        vocals: primaryAudio,
+        instrumental: secondaryAudio,
+        provider: primary.provider,
+        providerDetail: primary.providerDetail,
+      };
 }

@@ -165,6 +165,23 @@ export function formatBytes(bytes: number): string {
 
 export type DeviceKind = 'webgpu' | 'cpu' | 'mobile';
 
+/** True solo si WebGPU tiene un adaptador de hardware de verdad. */
+export async function hasHardwareWebGpu(): Promise<boolean> {
+  const gpu = (navigator as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+  if (!gpu) return false;
+  try {
+    const adapter = (await gpu.requestAdapter()) as {
+      info?: { vendor?: string; architecture?: string; description?: string };
+    } | null;
+    if (!adapter) return false;
+    const description =
+      `${adapter.info?.vendor ?? ''} ${adapter.info?.architecture ?? ''} ${adapter.info?.description ?? ''}`.toLowerCase();
+    return !/swiftshader|llvmpipe|software|basic render/.test(description);
+  } catch {
+    return false;
+  }
+}
+
 export function detectDevice(): DeviceKind {
   const ua = navigator.userAgent;
   const isMobile =
