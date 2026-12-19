@@ -1,3 +1,14 @@
+import {
+  AudioLines,
+  Cpu,
+  Download,
+  Gauge,
+  Mic,
+  Music2,
+  ShieldCheck,
+  SlidersHorizontal,
+} from 'lucide-react';
+
 export function AcercaDe() {
   return (
     <main className="info-page">
@@ -8,25 +19,138 @@ export function AcercaDe() {
         acapella para quedarte solo con la voz. En ambos casos obtienes las dos
         pistas, sincronizadas, con descarga en WAV y MP3 a 320 kbps.
       </p>
-      <h2>Todo ocurre en tu equipo</h2>
-      <p>
-        No hay servidor de separación ni cuentas: tu canción nunca se sube a
-        ningún sitio. La primera vez que usas cada modo, tu navegador descarga
-        el modelo de inteligencia artificial (unos 67 MB) y lo guarda en su
-        caché; a partir de ahí, la separación se calcula en tu tarjeta gráfica
-        (WebGPU) o en tu procesador (WebAssembly), trozo a trozo, sin límites
-        de uso ni marcas de agua.
-      </p>
-      <h2>El modelo</h2>
-      <p>
-        La separación usa los modelos MDX-Net de{' '}
-        <a href="https://github.com/Anjok07/ultimatevocalremovergui">
-          Ultimate Vocal Remover
-        </a>{' '}
-        (UVR-MDX-NET Inst HQ 3 para karaoke y UVR-MDX-NET Voc FT para
-        acapella), ejecutados con ONNX Runtime Web. El crédito completo está en
-        la página de <a href="/licencia/">licencia</a>.
-      </p>
+      <img
+        className="about-image"
+        src="/og-image.png"
+        alt="SeparAitor: separa la voz de la música, karaoke o acapella, gratis y sin subir tu canción"
+        width={1200}
+        height={630}
+        loading="lazy"
+      />
+
+      <h2>Características</h2>
+      <div className="feature-grid">
+        <div className="feature-card">
+          <Music2 size={22} />
+          <h3>Modo Karaoke</h3>
+          <p>
+            Instrumental limpio para cantar encima, practicar o grabar tu
+            versión, con la voz disponible como guía.
+          </p>
+        </div>
+        <div className="feature-card">
+          <Mic size={22} />
+          <h3>Modo Acapella</h3>
+          <p>
+            Solo la voz, para remezclas, muestras o estudiar cómo canta el
+            artista, con la música como referencia.
+          </p>
+        </div>
+        <div className="feature-card">
+          <ShieldCheck size={22} />
+          <h3>100 % local</h3>
+          <p>
+            Tu canción nunca se sube a ningún servidor. Sin cuentas, sin
+            registro, sin límites de uso ni marcas de agua.
+          </p>
+        </div>
+        <div className="feature-card">
+          <SlidersHorizontal size={22} />
+          <h3>Reproductor sincronizado</h3>
+          <p>
+            Las dos pistas suenan a la vez con formas de onda, volumen, solo y
+            silencio por pista para comparar al instante.
+          </p>
+        </div>
+        <div className="feature-card">
+          <Download size={22} />
+          <h3>Descarga WAV y MP3</h3>
+          <p>
+            Cada pista en WAV sin pérdida o en MP3 a 320 kbps, generado en tu
+            equipo en el momento de descargar.
+          </p>
+        </div>
+        <div className="feature-card">
+          <Gauge size={22} />
+          <h3>Progreso real</h3>
+          <p>
+            Estimación antes de empezar según tu equipo, avance trozo a trozo
+            con tiempo restante y cancelación cuando quieras.
+          </p>
+        </div>
+      </div>
+
+      <h2>Cómo funciona</h2>
+      <ol className="steps-list">
+        <li>
+          <strong>Eliges modo, canción y recorte.</strong> Karaoke o acapella,
+          un archivo de audio de hasta 15 minutos (MP3, WAV, FLAC, OGG, M4A…)
+          y, si quieres, solo un fragmento para probar en segundos.
+        </li>
+        <li>
+          <strong>Tu navegador descarga el modelo</strong> de inteligencia
+          artificial de ese modo (unos 67 MB) la primera vez y lo guarda en su
+          caché. Tu canción no sale de tu equipo en ningún momento.
+        </li>
+        <li>
+          <strong>La separación se calcula en tu equipo</strong>, trozo a
+          trozo con solape para que no se noten costuras: con tu tarjeta
+          gráfica si WebGPU está disponible o con tu procesador en caso
+          contrario. La app te dice cuál está usando y, si no puede usar la
+          gráfica, el motivo.
+        </li>
+        <li>
+          <strong>Escuchas y descargas.</strong> La pista que predice el
+          modelo y la otra, obtenida por resta exacta de la original, quedan
+          en el reproductor sincronizado listas para descargar.
+        </li>
+      </ol>
+
+      <h2>Stack tecnológico</h2>
+      <ul className="stack-list">
+        <li>
+          <AudioLines size={18} />
+          <span>
+            <strong>Modelos MDX-Net de Ultimate Vocal Remover</strong>{' '}
+            (UVR-MDX-NET Inst HQ 3 y UVR-MDX-NET Voc FT), en formato ONNX,
+            descargados desde Hugging Face y cacheados en el navegador.
+          </span>
+        </li>
+        <li>
+          <Cpu size={18} />
+          <span>
+            <strong>ONNX Runtime Web</strong> en un Web Worker: WebGPU con
+            adaptador real y reserva WebAssembly multihilo con aislamiento
+            COOP/COEP. La interfaz nunca se congela.
+          </span>
+        </li>
+        <li>
+          <SlidersHorizontal size={18} />
+          <span>
+            <strong>DSP propio en TypeScript</strong>: FFT de radix mixto,
+            STFT/iSTFT estéreo y unión de trozos con solape del 25 % sin
+            costuras. Sin bibliotecas de audio externas para separar.
+          </span>
+        </li>
+        <li>
+          <Music2 size={18} />
+          <span>
+            <strong>React 19 + Vite + TypeScript</strong>, iconos Lucide y CSS
+            propio. MP3 a 320 kbps con lamejs en su propio worker; WAV
+            generado directamente.
+          </span>
+        </li>
+        <li>
+          <ShieldCheck size={18} />
+          <span>
+            <strong>Hosting estático gratuito</strong> (Cloudflare Pages o
+            Vercel), sin backend, sin base de datos y sin claves de API. El
+            crédito completo a UVR está en la página de{' '}
+            <a href="/licencia/">licencia</a>.
+          </span>
+        </li>
+      </ul>
+
       <h2>Qué esperar de la calidad</h2>
       <p>
         El resultado depende mucho de la mezcla original. En canciones con la
@@ -78,12 +202,16 @@ export function Privacidad() {
         nombre. El modelo queda guardado en la caché de tu navegador para no
         descargarlo de nuevo; puedes borrarlo limpiando los datos del sitio.
       </p>
-      <h2>Sin cuentas ni seguimiento</h2>
+      <h2>Sin cuentas; conteo de visitas propio</h2>
       <p>
-        No hay registro, ni cookies propias, ni analítica de uso en esta
-        aplicación. El alojamiento web puede registrar accesos técnicos
-        habituales (dirección IP, navegador y página solicitada) como parte de
-        su funcionamiento.
+        No hay registro ni cookies de publicidad o de terceros. La aplicación
+        incluye un pequeño script propio de conteo de visitas, alojado en la
+        infraestructura del autor (Cloudflare), que registra datos técnicos
+        de la visita —página, navegador y ubicación aproximada derivada de la
+        dirección IP— para saber cuánto se usa la herramienta. Ese script
+        nunca ve tu canción, su nombre ni las pistas separadas: el audio no
+        sale de tu navegador. El alojamiento web también puede registrar
+        accesos técnicos habituales como parte de su funcionamiento.
       </p>
       <h2>Responsable y contacto</h2>
       <p>
@@ -91,8 +219,8 @@ export function Privacidad() {
         privacidad o para ejercer tus derechos de acceso, rectificación,
         supresión, oposición, limitación y portabilidad, puedes escribir desde{' '}
         <a href="https://aitorsanchez.pages.dev/contacto/">la página de contacto</a>.
-        Como no se recogen datos personales en la aplicación, en la práctica no
-        hay datos tuyos que consultar o borrar.
+        Los datos de visita son técnicos y agregados; no se usan para
+        identificarte ni se ceden a terceros con fines comerciales.
       </p>
       <p>Última actualización: diciembre de 2026.</p>
     </main>

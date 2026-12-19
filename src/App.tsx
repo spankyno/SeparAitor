@@ -1,6 +1,33 @@
-import { AudioLines } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AudioLines, Moon, Sun } from 'lucide-react';
 import Home from './pages/Home';
 import { AcercaDe, Licencia, Privacidad } from './pages/InfoPages';
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+  );
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('separaitor-tema', theme);
+    } catch {
+      // Sin almacenamiento: el tema vale para esta visita.
+    }
+  }, [theme]);
+  const next = theme === 'dark' ? 'light' : 'dark';
+  return (
+    <button
+      type="button"
+      className="icon-button theme-toggle"
+      onClick={() => setTheme(next)}
+      aria-label={next === 'light' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+      title={next === 'light' ? 'Tema claro' : 'Tema oscuro'}
+    >
+      {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+    </button>
+  );
+}
 
 function Header() {
   return (
@@ -17,6 +44,7 @@ function Header() {
         <a href="/acerca-de/">Acerca de</a>
         <a href="/privacidad/">Privacidad</a>
         <a href="/licencia/">Licencia</a>
+        <ThemeToggle />
       </nav>
     </header>
   );

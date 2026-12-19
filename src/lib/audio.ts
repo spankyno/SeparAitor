@@ -124,6 +124,39 @@ export async function encodeMp3(
   return new Blob(parts as BlobPart[], { type: 'audio/mpeg' });
 }
 
+export interface TrimRange {
+  start: number;
+  end: number;
+}
+
+/** Recorte válido: dentro de la canción y de al menos 3 segundos. */
+export function clampTrim(duration: number, start: number, end: number): TrimRange {
+  const minLength = Math.min(3, duration);
+  let s = Math.min(Math.max(0, start), Math.max(0, duration - minLength));
+  let e = Math.min(Math.max(end, s + minLength), duration);
+  if (e - s < minLength) s = Math.max(0, e - minLength);
+  return { start: s, end: e };
+}
+
+/** Devuelve solo el fragmento elegido, con fundidos cortos en los bordes. */
+export function sliceAudio(audio: StereoAudio, trim: TrimRange): StereoAudio {
+  const { start, end } = clampTrim(audio.duration, trim.start, trim.end);
+  const from = Math.floor(start * SAMPLE_RATE);
+  const to = Math.min(audio.left.length, Math.ceil(end * SAMPLE_RATE));
+  const left = audio.left.slice(from, to);
+  const right = audio.right.slice(from, to);
+  // Fundido de 10 ms para que el corte no haga clic al reproducir/descargar.
+  const fade = Math.min(Math.floor(SAMPLE_RATE * 0.01), Math.floor(left.length / 2));
+  for (let i = 0; i < fade; i++) {
+    const gain = i / fade;
+    left[i] *= gain;
+    right[i] *= gain;
+    left[left.length - 1 - i] *= gain;
+    right[right.length - 1 - i] *= gain;
+  }
+  return { left, right, duration: left.length / SAMPLE_RATE };
+}
+
 /** Picos normalizados (0..1) para dibujar la forma de onda. */
 export function computePeaks(
   left: Float32Array,

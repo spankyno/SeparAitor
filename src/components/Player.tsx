@@ -46,14 +46,27 @@ function Waveform({
   color,
   onSeek,
   label,
+  duration,
 }: {
   peaks: Float32Array;
   progress: number;
   color: string;
   onSeek: (fraction: number) => void;
   label: string;
+  duration: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [, setResizeTick] = useState(0);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const observer = new ResizeObserver(() => setResizeTick((t) => t + 1));
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -68,38 +81,79 @@ function Waveform({
     if (!ctx) return;
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
+    const idle =
+      getComputedStyle(document.documentElement)
+        .getPropertyValue('--wave-idle')
+        .trim() || 'rgba(255,255,255,0.22)';
     const bars = peaks.length;
     const barWidth = width / bars;
     for (let i = 0; i < bars; i++) {
       const played = i / bars <= progress;
       const h = Math.max(2, peaks[i] * (height - 6));
-      ctx.fillStyle = played ? color : 'rgba(255,255,255,0.22)';
+      ctx.fillStyle = played ? color : idle;
       const x = i * barWidth;
       ctx.beginPath();
       ctx.roundRect(x + 0.5, (height - h) / 2, Math.max(1, barWidth - 1.5), h, 2);
       ctx.fill();
     }
-  }, [peaks, progress, color]);
+    // Cursor de reproducción.
+    const playX = Math.min(width - 1, Math.max(0, progress * width));
+    ctx.fillStyle = color;
+    ctx.fillRect(playX, 0, 2, height);
+    ctx.beginPath();
+    ctx.arc(playX + 1, height / 2, scrubbing ? 6 : 4, 0, Math.PI * 2);
+    ctx.fill();
+    // Marca de hover con el tiempo al que saltaría.
+    if (hover !== null && !scrubbing) {
+      const hoverX = hover * width;
+      ctx.fillStyle = idle;
+      ctx.fillRect(hoverX, 0, 1, height);
+    }
+  }, [peaks, progress, color, hover, scrubbing]);
+
+  const fractionFromEvent = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+  };
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="waveform"
-      role="slider"
-      aria-label={`Posición en ${label}`}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(progress * 100)}
-      tabIndex={0}
-      onClick={(event) => {
-        const rect = event.currentTarget.getBoundingClientRect();
-        onSeek(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)));
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'ArrowRight') onSeek(Math.min(1, progress + 0.05));
-        if (event.key === 'ArrowLeft') onSeek(Math.max(0, progress - 0.05));
-      }}
-    />
+    <div className="waveform-wrap">
+      <canvas
+        ref={canvasRef}
+        className="waveform"
+        role="slider"
+        aria-label={`Posición en ${label}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(progress * 100)}
+        tabIndex={0}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setScrubbing(true);
+          onSeek(fractionFromEvent(event));
+        }}
+        onPointerMove={(event) => {
+          const fraction = fractionFromEvent(event);
+          setHover(fraction);
+          if (scrubbing) onSeek(fraction);
+        }}
+        onPointerUp={() => setScrubbing(false)}
+        onPointerLeave={() => setHover(null)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowRight') onSeek(Math.min(1, progress + 0.05));
+          if (event.key === 'ArrowLeft') onSeek(Math.max(0, progress - 0.05));
+        }}
+      />
+      {hover !== null && (
+        <span
+          className="waveform-hover-time"
+          style={{ left: `${hover * 100}%` }}
+          aria-hidden="true"
+        >
+          {formatDuration(hover * duration)}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -366,6 +420,7 @@ export default function Player({
               color={meta.color}
               onSeek={seek}
               label={meta.label}
+              duration={duration}
             />
             <footer className="track-downloads">
               <button

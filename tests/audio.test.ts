@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clampTrim,
   computePeaks,
   encodeMp3,
   encodeWav,
   estimateSeconds,
   floatToInt16,
   formatDuration,
+  sliceAudio,
 } from '../src/lib/audio';
 import { readFileSync } from 'node:fs';
 import { MODELS } from '../src/lib/models';
@@ -101,6 +103,29 @@ describe('configuración de modelos', () => {
       expect(content).toContain('https://huggingface.co');
       expect(content).toContain('https://cdn.jsdelivr.net');
       expect(content).toContain("'wasm-unsafe-eval'");
+      expect(content).toContain('https://aitors-hub-dashboard.asanchezgu.workers.dev');
     }
+    const index = readFileSync('index.html', 'utf8');
+    expect(index).toContain('data-app="separaitor"');
+  });
+});
+
+describe('recorte previo', () => {
+  it('clampTrim mantiene un fragmento válido de al menos 3 segundos', () => {
+    expect(clampTrim(240, -10, 999)).toEqual({ start: 0, end: 240 });
+    const t = clampTrim(240, 238, 239);
+    expect(t.end - t.start).toBeGreaterThanOrEqual(3);
+    expect(t.end).toBeLessThanOrEqual(240);
+  });
+
+  it('sliceAudio devuelve solo el fragmento con fundidos en los bordes', () => {
+    const frames = 44100 * 10;
+    const left = new Float32Array(frames).fill(0.5);
+    const right = new Float32Array(frames).fill(-0.5);
+    const out = sliceAudio({ left, right, duration: 10 }, { start: 2, end: 5 });
+    expect(out.left.length).toBe(44100 * 3);
+    expect(out.duration).toBeCloseTo(3, 5);
+    expect(Math.abs(out.left[0])).toBeLessThan(0.01);
+    expect(out.left[Math.floor(out.left.length / 2)]).toBeCloseTo(0.5, 5);
   });
 });

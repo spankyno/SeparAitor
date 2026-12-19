@@ -25,10 +25,17 @@ export interface SeparationCallbacks {
 }
 
 const CACHE_NAME = 'separaitor-modelos-v1';
+const PARTIAL_CACHE_NAME = 'separaitor-modelos-parcial-v1';
 const modelBytesCache = new Map<ModeId, ArrayBuffer>();
+const inFlight = new Map<ModeId, Promise<ArrayBuffer>>();
+let downloadController: AbortController | null = null;
 
 function cacheKey(mode: ModeId): string {
   return `https://separaitor.invalid/modelos/${MODELS[mode].fileName}`;
+}
+
+function partialKey(mode: ModeId): string {
+  return `https://separaitor.invalid/modelos-parcial/${MODELS[mode].fileName}`;
 }
 
 async function readFromCache(mode: ModeId): Promise<ArrayBuffer | null> {
@@ -59,48 +66,151 @@ async function storeInCache(mode: ModeId, bytes: ArrayBuffer): Promise<void> {
   }
 }
 
+interface PartialDownload {
+  url: string;
+  total: number;
+  bytes: Uint8Array;
+}
+
+async function readPartial(mode: ModeId): Promise<PartialDownload | null> {
+  try {
+    if (!('caches' in window)) return null;
+    const cache = await caches.open(PARTIAL_CACHE_NAME);
+    const response = await cache.match(partialKey(mode));
+    if (!response) return null;
+    const url = response.headers.get('x-separaitor-url') ?? '';
+    const total = Number(response.headers.get('x-separaitor-total')) || 0;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (!url || bytes.byteLength === 0 || (total > 0 && bytes.byteLength >= total)) {
+      return null;
+    }
+    return { url, total, bytes };
+  } catch {
+    return null;
+  }
+}
+
+async function storePartial(mode: ModeId, partial: PartialDownload): Promise<void> {
+  try {
+    if (!('caches' in window) || partial.bytes.byteLength === 0) return;
+    const cache = await caches.open(PARTIAL_CACHE_NAME);
+    await cache.put(
+      partialKey(mode),
+      new Response(partial.bytes.slice().buffer, {
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'x-separaitor-url': partial.url,
+          'x-separaitor-total': String(partial.total),
+        },
+      }),
+    );
+  } catch {
+    // Si no cabe, la reanudación simplemente empezará de cero.
+  }
+}
+
+async function deletePartial(mode: ModeId): Promise<void> {
+  try {
+    if (!('caches' in window)) return;
+    const cache = await caches.open(PARTIAL_CACHE_NAME);
+    await cache.delete(partialKey(mode));
+  } catch {
+    // Nada que hacer.
+  }
+}
+
+/** ¿Hay una descarga a medias guardada que se puede reanudar? */
+export async function hasPartialModel(mode: ModeId): Promise<boolean> {
+  return (await readPartial(mode)) !== null;
+}
+
 async function downloadModel(
   mode: ModeId,
   onProgress?: SeparationCallbacks['onModelProgress'],
+  signal?: AbortSignal,
 ): Promise<ArrayBuffer> {
   const cfg = MODELS[mode];
   let lastError: Error | null = null;
-  for (const url of cfg.urls) {
+  const partial = await readPartial(mode);
+  // La URL de la descarga parcial va primero para poder reanudarla.
+  const urls = partial
+    ? [partial.url, ...cfg.urls.filter((url) => url !== partial.url)]
+    : cfg.urls;
+  for (const url of urls) {
+    const resume =
+      partial && partial.url === url ? partial.bytes : new Uint8Array(0);
+    const chunks: Uint8Array[] = resume.byteLength > 0 ? [resume] : [];
+    let loaded = resume.byteLength;
+    let total = partial && partial.url === url ? partial.total : cfg.approxBytes;
+    let lastSaved = loaded;
     try {
-      const response = await fetch(url, { mode: 'cors' });
+      const headers: Record<string, string> = {};
+      if (loaded > 0) headers.Range = `bytes=${loaded}-`;
+      const response = await fetch(url, { mode: 'cors', headers, signal });
+      if (loaded > 0 && response.status === 200) {
+        // El servidor ignora Range: se empieza de cero con esta respuesta.
+        chunks.length = 0;
+        loaded = 0;
+        lastSaved = 0;
+      } else if (loaded > 0 && response.status !== 206) {
+        throw new Error(`HTTP ${response.status}`);
+      }
       if (!response.ok || !response.body) {
         throw new Error(`HTTP ${response.status}`);
       }
-      const total = Number(response.headers.get('content-length')) || cfg.approxBytes;
+      const contentRange = response.headers.get('content-range');
+      const rangeTotal = contentRange
+        ? Number(contentRange.split('/')[1])
+        : Number(response.headers.get('content-length')) || 0;
+      if (rangeTotal > 0) {
+        total = response.status === 206 ? rangeTotal : loaded + rangeTotal;
+      }
+      if (loaded > 0) onProgress?.(loaded, total, false);
       const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let loaded = 0;
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
         chunks.push(value);
         loaded += value.byteLength;
         onProgress?.(loaded, total, false);
+        if (loaded - lastSaved >= 8 * 1024 * 1024) {
+          lastSaved = loaded;
+          await storePartial(mode, { url, total, bytes: joinChunks(chunks, loaded) });
+        }
       }
-      const bytes = new Uint8Array(loaded);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
+      const bytes = joinChunks(chunks, loaded);
       // Un modelo ONNX válido pesa decenas de MB; si llega una página de
       // error HTML disfrazada, se prueba la siguiente URL de reserva.
       if (bytes.byteLength < 10_000_000 || bytes[0] === 0x3c /* '<' */) {
         throw new Error('Descarga no válida');
       }
-      return bytes.buffer;
+      await deletePartial(mode);
+      return bytes.buffer as ArrayBuffer;
     } catch (error) {
+      if (loaded > 0) {
+        await storePartial(mode, { url, total, bytes: joinChunks(chunks, loaded) });
+      }
+      if (signal?.aborted) {
+        throw new Error(
+          'Descarga cancelada. Lo descargado queda guardado y se reanudará donde iba.',
+        );
+      }
       lastError = error instanceof Error ? error : new Error(String(error));
     }
   }
   throw new Error(
     `No se ha podido descargar el modelo (${lastError?.message ?? 'sin conexión'}). Comprueba tu conexión y vuelve a intentarlo.`,
   );
+}
+
+function joinChunks(chunks: Uint8Array[], total: number): Uint8Array {
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 
 export async function getModelBytes(
@@ -112,16 +222,66 @@ export async function getModelBytes(
     onProgress?.(inMemory.byteLength, inMemory.byteLength, true);
     return inMemory;
   }
-  const cached = await readFromCache(mode);
-  if (cached) {
-    modelBytesCache.set(mode, cached);
-    onProgress?.(cached.byteLength, cached.byteLength, true);
-    return cached;
+  const pending = inFlight.get(mode);
+  if (pending) {
+    // Precarga en curso: se espera a la misma descarga.
+    const bytes = await pending;
+    onProgress?.(bytes.byteLength, bytes.byteLength, true);
+    return bytes;
   }
-  const bytes = await downloadModel(mode, onProgress);
-  modelBytesCache.set(mode, bytes);
-  await storeInCache(mode, bytes);
-  return bytes;
+  const task = (async () => {
+    const cached = await readFromCache(mode);
+    if (cached) {
+      modelBytesCache.set(mode, cached);
+      onProgress?.(cached.byteLength, cached.byteLength, true);
+      return cached;
+    }
+    downloadController = new AbortController();
+    try {
+      const bytes = await downloadModel(mode, onProgress, downloadController.signal);
+      modelBytesCache.set(mode, bytes);
+      await storeInCache(mode, bytes);
+      return bytes;
+    } finally {
+      downloadController = null;
+    }
+  })();
+  inFlight.set(mode, task);
+  try {
+    return await task;
+  } finally {
+    inFlight.delete(mode);
+  }
+}
+
+/**
+ * Precarga el modelo en segundo plano (al acercarse al botón de separar).
+ * Si luego se separa, se aprovecha esta misma descarga.
+ */
+export function prefetchModel(mode: ModeId): void {
+  if (modelBytesCache.has(mode) || inFlight.has(mode)) return;
+  void getModelBytes(mode).catch(() => {
+    // La precarga es opcional; el error saldrá si se intenta separar.
+  });
+}
+
+/** Cancela la descarga del modelo en curso guardando lo bajado. */
+export function cancelModelDownload(): void {
+  downloadController?.abort();
+}
+
+/** Borra los modelos guardados (completos y parciales) de este navegador. */
+export async function clearModelCache(): Promise<void> {
+  cancelModelDownload();
+  modelBytesCache.clear();
+  try {
+    if ('caches' in window) {
+      await caches.delete(CACHE_NAME);
+      await caches.delete(PARTIAL_CACHE_NAME);
+    }
+  } catch {
+    // Sin acceso a la caché: nada que borrar.
+  }
 }
 
 /** ¿Está ya el modelo en el equipo? Para avisar de la descarga inicial. */
@@ -145,6 +305,7 @@ function getWorker(): Worker {
 
 /** Cancela la separación en curso terminando el worker. */
 export function cancelSeparation(): void {
+  cancelModelDownload();
   worker?.terminate();
   worker = null;
   workerHasModel.clear();

@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
   CheckCircle2,
   FileAudio,
   HardDriveDownload,
   Mic,
+  Scissors,
+  Trash2,
   Music2,
   ShieldCheck,
   Sparkles,
@@ -13,18 +15,25 @@ import {
 } from 'lucide-react';
 import Player from '../components/Player';
 import {
+  clampTrim,
+  computePeaks,
   decodeAudioFile,
   describeEstimate,
   detectDevice,
   hasHardwareWebGpu,
   formatBytes,
   formatDuration,
+  sliceAudio,
   type StereoAudio,
+  type TrimRange,
 } from '../lib/audio';
 import { MODELS, type ModeId } from '../lib/models';
 import {
   cancelSeparation,
+  clearModelCache,
+  hasPartialModel,
   isModelCached,
+  prefetchModel,
   runSeparation,
   type SeparationResult,
 } from '../lib/separate';
@@ -43,6 +52,129 @@ interface FileMeta {
   size: number;
 }
 
+function TrimSelector({
+  audio,
+  trim,
+  onChange,
+  disabled,
+}: {
+  audio: StereoAudio;
+  trim: TrimRange;
+  onChange: (trim: TrimRange) => void;
+  disabled: boolean;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const peaks = useMemo(
+    () => computePeaks(audio.left, audio.right, 220),
+    [audio],
+  );
+  const duration = audio.duration;
+  const startFraction = trim.start / duration;
+  const endFraction = trim.end / duration;
+  const isFull = trim.start <= 0.01 && trim.end >= duration - 0.01;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const draw = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (width === 0) return;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, width, height);
+      const idle =
+        getComputedStyle(document.documentElement)
+          .getPropertyValue('--wave-idle')
+          .trim() || 'rgba(255,255,255,0.22)';
+      const barWidth = width / peaks.length;
+      for (let i = 0; i < peaks.length; i++) {
+        const fraction = i / peaks.length;
+        const selected = fraction >= startFraction && fraction <= endFraction;
+        const h = Math.max(2, peaks[i] * (height - 6));
+        ctx.fillStyle = selected ? '#a78bfa' : idle;
+        ctx.beginPath();
+        ctx.roundRect(i * barWidth + 0.5, (height - h) / 2, Math.max(1, barWidth - 1.5), h, 2);
+        ctx.fill();
+      }
+    };
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [peaks, startFraction, endFraction]);
+
+  const setStart = (value: number) =>
+    onChange(clampTrim(duration, value, trim.end));
+  const setEnd = (value: number) =>
+    onChange(clampTrim(duration, trim.start, value));
+
+  return (
+    <section className="trim-card" aria-label="Recorte previo opcional">
+      <div className="trim-header">
+        <span className="trim-title">
+          <Scissors size={17} /> Recorte previo
+        </span>
+        <span className="trim-range">
+          {isFull
+            ? `Canción completa · ${formatDuration(duration)}`
+            : `${formatDuration(trim.start)} – ${formatDuration(trim.end)} · ${formatDuration(trim.end - trim.start)} de ${formatDuration(duration)}`}
+        </span>
+      </div>
+      <canvas ref={canvasRef} className="trim-wave" aria-hidden="true" />
+      <div className="trim-sliders">
+        <label>
+          Inicio {formatDuration(trim.start)}
+          <input
+            type="range"
+            min={0}
+            max={duration}
+            step={0.5}
+            value={trim.start}
+            disabled={disabled}
+            onChange={(event) => setStart(Number(event.target.value))}
+            aria-label="Inicio del recorte"
+          />
+        </label>
+        <label>
+          Fin {formatDuration(trim.end)}
+          <input
+            type="range"
+            min={0}
+            max={duration}
+            step={0.5}
+            value={trim.end}
+            disabled={disabled}
+            onChange={(event) => setEnd(Number(event.target.value))}
+            aria-label="Fin del recorte"
+          />
+        </label>
+      </div>
+      <div className="trim-presets">
+        <button type="button" className="chip" disabled={disabled}
+          onClick={() => onChange({ start: 0, end: duration })}>
+          Completa
+        </button>
+        <button type="button" className="chip" disabled={disabled}
+          onClick={() => onChange(clampTrim(duration, 0, 30))}>
+          Primeros 30 s
+        </button>
+        <button type="button" className="chip" disabled={disabled}
+          onClick={() => onChange(clampTrim(duration, 0, 60))}>
+          Primer minuto
+        </button>
+        <span className="trim-hint">
+          Separar un fragmento tarda mucho menos; ideal para probar.
+        </span>
+      </div>
+    </section>
+  );
+}
+
 export default function Home() {
   const [mode, setMode] = useState<ModeId>('karaoke');
   const [phase, setPhase] = useState<Phase>('idle');
@@ -57,6 +189,10 @@ export default function Home() {
   const [provider, setProvider] = useState<'webgpu' | 'wasm' | null>(null);
   const [providerDetail, setProviderDetail] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [trim, setTrim] = useState<TrimRange>({ start: 0, end: 0 });
+  const [notice, setNotice] = useState<string | null>(null);
+  const [partialModel, setPartialModel] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const generationRef = useRef(0);
   const startedAtRef = useRef(0);
@@ -83,6 +219,9 @@ export default function Home() {
     void isModelCached(mode).then((cached) => {
       if (alive) setModelCached(cached);
     });
+    void hasPartialModel(mode).then((partial) => {
+      if (alive) setPartialModel(partial);
+    });
     return () => {
       alive = false;
     };
@@ -105,6 +244,8 @@ export default function Home() {
       const decoded = await decodeAudioFile(file);
       if (generation !== generationRef.current) return;
       setAudio(decoded);
+      setTrim({ start: 0, end: decoded.duration });
+      setNotice(null);
       setFileMeta({ name: file.name, size: file.size });
       setPhase('ready');
     } catch (err) {
@@ -119,6 +260,7 @@ export default function Home() {
     const generation = ++generationRef.current;
     setError(null);
     setResult(null);
+    setNotice(null);
     setModelProgress(0);
     setChunkProgress({ done: 0, total: 1 });
     setProvider(null);
@@ -127,7 +269,7 @@ export default function Home() {
     startedAtRef.current = Date.now();
     setPhase(modelCached ? 'separating' : 'downloading-model');
     try {
-      const separation = await runSeparation(mode, audio, {
+      const separation = await runSeparation(mode, sliceAudio(audio, trim), {
         onModelProgress: (loaded, total, fromCache) => {
           if (generation !== generationRef.current) return;
           setModelProgress(total > 0 ? loaded / total : 0);
@@ -158,14 +300,30 @@ export default function Home() {
 
   const cancel = () => {
     generationRef.current++;
+    const wasDownloading = phase === 'downloading-model';
     cancelSeparation();
     setPhase(audio ? 'ready' : 'idle');
+    if (wasDownloading) {
+      setNotice(
+        'Descarga cancelada. Lo descargado queda guardado y se reanudará donde iba.',
+      );
+      setPartialModel(true);
+    }
+  };
+
+  const clearModels = async () => {
+    await clearModelCache();
+    setConfirmClear(false);
+    setModelCached(false);
+    setPartialModel(false);
+    setNotice('Modelos guardados borrados de este navegador.');
   };
 
   const reset = () => {
     generationRef.current++;
     cancelSeparation();
     setAudio(null);
+    setNotice(null);
     setFileMeta(null);
     setResult(null);
     setError(null);
@@ -292,7 +450,7 @@ export default function Home() {
             <p className="song-name">{fileMeta.name}</p>
             <p className="song-details">
               {formatDuration(audio.duration)} · {formatBytes(fileMeta.size)} ·{' '}
-              {describeEstimate(audio.duration, device)}
+              {describeEstimate(Math.max(1, trim.end - trim.start), device)}
             </p>
             {modelCached === false && phase !== 'done' && (
               <p className="song-model-note">
@@ -302,6 +460,14 @@ export default function Home() {
                 tu navegador.
               </p>
             )}
+            {partialModel && modelCached === false && phase !== 'done' && (
+              <p className="song-model-note">
+                <HardDriveDownload size={15} />
+                Hay una descarga del modelo a medias guardada: se reanudará
+                donde iba, no empieza de cero.
+              </p>
+            )}
+            {notice && phase !== 'done' && <p className="song-notice">{notice}</p>}
             {device === 'mobile' && phase !== 'done' && (
               <p className="song-model-note">
                 En móvil o tableta puede tardar bastante y gastar batería. Si
@@ -317,11 +483,45 @@ export default function Home() {
         </section>
       )}
 
+      {audio && phase !== 'done' && (
+        <TrimSelector audio={audio} trim={trim} onChange={setTrim} disabled={busy} />
+      )}
+
       {audio && (phase === 'ready' || phase === 'error') && (
-        <button type="button" className="primary-button primary-large" onClick={() => void startSeparation()}>
-          <AudioLines size={20} />
-          Separar en modo {MODELS[mode].label}
-        </button>
+        <>
+          <button
+            type="button"
+            className="primary-button primary-large"
+            onClick={() => void startSeparation()}
+            onMouseEnter={() => prefetchModel(mode)}
+            onFocus={() => prefetchModel(mode)}
+            onTouchStart={() => prefetchModel(mode)}
+          >
+            <AudioLines size={20} />
+            Separar en modo {MODELS[mode].label}
+            {trim.end - trim.start < audio.duration - 0.01 &&
+              ` (${formatDuration(trim.end - trim.start)})`}
+          </button>
+          {(modelCached || partialModel) && (
+            <div className="model-cache-row">
+              {confirmClear ? (
+                <>
+                  <span>¿Borrar los modelos guardados en este navegador?</span>
+                  <button type="button" className="chip chip-active" onClick={() => void clearModels()}>
+                    Sí, borrar
+                  </button>
+                  <button type="button" className="chip" onClick={() => setConfirmClear(false)}>
+                    No
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="chip" onClick={() => setConfirmClear(true)}>
+                  <Trash2 size={14} /> Borrar modelos guardados
+                </button>
+              )}
+            </div>
+          )}
+        </>
       )}
 
       {(phase === 'downloading-model' || phase === 'separating') && (
@@ -339,8 +539,9 @@ export default function Home() {
                 />
               </div>
               <p className="progress-text">
-                Solo ocurre la primera vez con cada modo. Tu canción no se sube a
-                ningún sitio.
+                Solo ocurre la primera vez con cada modo. Si cancelas, lo
+                descargado se guarda y la próxima vez se reanuda donde iba. Tu
+                canción no se sube a ningún sitio.
               </p>
             </>
           ) : (
