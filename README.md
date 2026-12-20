@@ -35,11 +35,10 @@ npm run preview    # previsualizar el build
 No hay variables de entorno obligatorias. La única opcional es
 `VITE_ORT_WASM_URL` (ver `.env.example`).
 
-Antes de desplegar, sustituye el dominio marcador `separaitor.pages.dev`
-por el dominio real en estos archivos: `index.html`,
-`acerca-de/index.html`, `privacidad/index.html`, `licencia/index.html`,
-`public/robots.txt`, `public/sitemap.xml` y
-`public/.well-known/security.txt`.
+La app está desplegada en https://separaitor.vercel.app/ y ese es el
+dominio usado en canonical, Open Graph, `robots.txt`, `sitemap.xml` y
+`security.txt`. Si algún día cambia el dominio, hay que sustituirlo en
+esos mismos archivos.
 
 ### Cloudflare Pages (recomendado)
 

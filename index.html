@@ -9,9 +9,11 @@
       name="description"
       content="Separa cualquier canción en voz e instrumental (karaoke o acapella) gratis, sin registro y sin subir el archivo: el modelo de IA se ejecuta en tu navegador."
     />
-    <link rel="canonical" href="https://separaitor.pages.dev/" />
+    <link rel="canonical" href="https://separaitor.vercel.app/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preconnect" href="https://huggingface.co" crossorigin />
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <meta name="theme-color" content="#08080d" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="es_ES" />
@@ -21,17 +23,31 @@
       property="og:description"
       content="Karaoke o acapella gratis, sin registro y sin subir tu canción. Todo ocurre en tu navegador."
     />
-    <meta property="og:url" content="https://separaitor.pages.dev/" />
-    <meta property="og:image" content="https://separaitor.pages.dev/og-image.png" />
+    <meta property="og:url" content="https://separaitor.vercel.app/" />
+    <meta property="og:image" content="https://separaitor.vercel.app/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
+    <meta
+      property="og:image:alt"
+      content="SeparAitor: separa la voz de la música, karaoke o acapella, gratis y sin subir tu canción"
+    />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://separaitor.vercel.app/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="SeparAitor: separa la voz de la música, karaoke o acapella, gratis y sin subir tu canción"
+    />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "WebApplication",
         "name": "SeparAitor",
-        "url": "https://separaitor.pages.dev/",
+        "url": "https://separaitor.vercel.app/",
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "Web",
+        "image": "https://separaitor.vercel.app/og-image.png",
+        "featureList": "Karaoke instrumental, acapella, recorte previo, reproductor sincronizado, descarga WAV y MP3, procesamiento 100 % local",
         "inLanguage": "es",
         "description": "Separa la voz y la música de una canción (karaoke o acapella) directamente en el navegador, sin subir el archivo a ningún servidor.",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },

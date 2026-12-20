@@ -111,6 +111,11 @@ describe('configuración de modelos', () => {
     }
     const index = readFileSync('index.html', 'utf8');
     expect(index).toContain('data-app="separaitor"');
+    expect(index).toContain('https://separaitor.vercel.app/og-image.png');
+    expect(index).not.toContain('separaitor.pages.dev');
+    const sitemap = readFileSync('public/sitemap.xml', 'utf8');
+    expect(sitemap).toContain('https://separaitor.vercel.app/acerca-de/');
+    expect(sitemap).not.toContain('pages.dev');
   });
 });
 
