@@ -138,3 +138,48 @@ describe('recorte previo', () => {
     expect(out.left[Math.floor(out.left.length / 2)]).toBeCloseTo(0.5, 5);
   });
 });
+
+describe('integridad y versiones', () => {
+  it('cada modelo declara tamaño exacto y SHA-256', () => {
+    for (const cfg of Object.values(MODELS)) {
+      expect(cfg.exactBytes).toBeGreaterThan(60_000_000);
+      expect(cfg.sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
+  });
+
+  it('verifyModelBytes acepta solo tamaño y hash correctos', async () => {
+    const { verifyModelBytes } = await import('../src/lib/separate');
+    const bytes = new TextEncoder().encode('modelo de prueba').buffer as ArrayBuffer;
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const sha256 = [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+    await expect(
+      verifyModelBytes(bytes, { exactBytes: bytes.byteLength, sha256 }),
+    ).resolves.toBe(true);
+    await expect(
+      verifyModelBytes(bytes, { exactBytes: bytes.byteLength + 1, sha256 }),
+    ).resolves.toBe(false);
+    await expect(
+      verifyModelBytes(bytes, { exactBytes: bytes.byteLength, sha256: '0'.repeat(64) }),
+    ).resolves.toBe(false);
+  });
+
+  it('la URL del .wasm usa la misma versión que el paquete instalado', () => {
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    const version = pkg.dependencies['onnxruntime-web'];
+    const worker = readFileSync('src/worker/separator.worker.ts', 'utf8');
+    expect(worker).toContain(`onnxruntime-web@${version}/dist/`);
+  });
+
+  it('la canción completa no se copia al recortar', () => {
+    const audio = {
+      left: new Float32Array(44100),
+      right: new Float32Array(44100),
+      duration: 1,
+    };
+    expect(sliceAudio(audio, { start: 0, end: 1 })).toBe(audio);
+  });
+});

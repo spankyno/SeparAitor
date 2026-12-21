@@ -12,9 +12,13 @@ silencio por pista, y descarga en WAV y MP3 a 320 kbps.
   y sus desarrolladores, Anjok07 y aufr33) ejecutado con ONNX Runtime Web:
   WebGPU si está disponible y WASM multihilo en reserva.
 - Solo se descarga el modelo del modo que se usa (unos 67 MB la primera vez)
-  y queda guardado en la caché del navegador. La descarga se precarga al
-  acercarse al botón de separar, se puede cancelar y se reanuda donde iba
-  (Range HTTP, verificado contra Hugging Face); hay botón para borrar los
+  y queda guardado en la caché del navegador. Cada descarga se verifica
+  por tamaño exacto y SHA-256 del archivo oficial (los espejos son de
+  terceros); si no coincide, se prueba la URL de reserva. La descarga se
+  precarga al acercarse al botón de separar (no en táctil ni con ahorro
+  de datos), se puede cancelar y se reanuda donde iba (Range HTTP,
+  verificado contra Hugging Face, parcial guardado por fragmentos); hay
+  botón para borrar los
   modelos guardados.
 - Recorte previo opcional con forma de onda y atajos (completa, 30 s, 1 min),
   tema claro/oscuro según el sistema con botón de cambio, y reproductor con
